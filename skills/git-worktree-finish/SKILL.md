@@ -8,7 +8,7 @@ metadata:
 
 # Git Worktree 批量收尾（git-worktree-finish）
 
-对仓库里除主 worktree 外的每个 worktree 依次执行 git-finish 收尾（提交 → 集成 → 验收 → 推送），全部结束后列出所有 worktree，让用户挑选要删除的。**仅显式调用激活**（`/git-worktree-finish` 或点名 git-worktree-finish），不因 收尾 / 清理 worktree 等字样自动触发。用户调用本 skill 即视为对收尾与推送的显式授权（同 git-finish），范围以预览确认的清单为准。
+对仓库里除主 worktree 外的每个 worktree 依次执行 git-finish 收尾（提交 → rebase → 验收 → 合入推送），全部结束后列出所有 worktree，让用户挑选要删除的。**仅显式调用激活**（`/git-worktree-finish` 或点名 git-worktree-finish），不因 收尾 / 清理 worktree 等字样自动触发。用户调用本 skill 即视为对收尾与推送的显式授权（同 git-finish），范围以预览确认的清单为准。
 
 收尾细节不在这里复制：逐个 worktree 按 git-finish 的 0–5 步执行（需要时加载 git-finish 技能看细节）。必须**串行** —— 前一个集成进 main，下一个 rebase 的基点才是最新的，不要并行处理。
 
@@ -47,7 +47,7 @@ git -C <路径> rev-list --count main..<分支>   # 0 = 分支已并入 main
 
 ## 2. 逐个收尾
 
-按确认的顺序，对每个 worktree 完整走 git-finish：提交（conventional commits，按逻辑拆分）→ rebase origin/main → 在检出 main 的 worktree `git merge --no-ff <分支>` 合入 main（保留分支历史）→ 重新验收（测试 / 构建门禁）→ 推送 → 一句话总结。
+按确认的顺序，对每个 worktree 完整走 git-finish：提交（conventional commits，按逻辑拆分）→ rebase 到最新 main → 在分支上重新验收（测试 / 构建门禁）→ 在检出 main 的 worktree `git merge --no-ff <分支>` 合入 main（保留分支历史）→ 推送 → 一句话总结。
 
 - 每完成一个记一行结果：完成（commit 概况）或失败（原因）。
 - 某个 worktree 卡住（冲突解不掉、测试红修不好）→ 标「收尾失败」，跳到下一个，**不让一个卡点堵死整批**；失败的原地保留，最后统一报告。

@@ -3,7 +3,7 @@ name: git-commit-style
 description: "Git 提交信息规范（Conventional Commits）：scope 只写最简模块名（写 auth, ui, 不写 auth-config、ui-server，写 spec, 不写 openspec）；标题一句话不超过 20 字，正文空一行后只笼统概述 3~5 件要事。凡是要 git commit、拟写提交信息、整理或 review 提交历史时使用；用户提到提交规范 / commit message / conventional commits 也触发。"
 metadata:
   author: "cupen <xcupen@gmail.com>"
-  version: "0.2.1"
+  version: "0.3.0"
 ---
 
 # Git 提交信息规范（Conventional Commits）
@@ -14,7 +14,7 @@ metadata:
 <type>(<scope>): <subject>
 ```
 
-type 用 feat / fix / chore / docs / refactor / test / perf / build / ci / revert；分支合入 main 的 merge commit 用 `merge:`（随仓库既有风格）。
+type 用 feat / fix / chore / docs / refactor / test / perf / build / ci / revert。分支合入 main 的 merge commit 不套此格式：信息用 git 默认生成的 `Merge branch '<branch>'`，原样保留，不另行拟写。
 
 ## 规则一：scope 只写最简模块名
 
