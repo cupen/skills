@@ -1,0 +1,249 @@
+@startuml spec-go-sequence
+' spec-go 全流程时序图（档位 1 串行）
+' 历史诊断标记（0.10.0 → 0.10.1 已修 ①②③④，⑤⑥为误判已撤）：
+'   ⚠①  档位规则互冲 —— 已修：主 agent 给建议档，用户未选按默认 1
+'   ⚠②  3a 禁写集成 vs 3b 必走 3c —— 已修：3b 改判"非平凡集成项"，加 smoke 豁免
+'   ⚠③  接力时 L1 谁跑没说清 —— 已修：每棒自跑 L1 并带日志路径
+'   ⚠⑤  "不重复跑"vs"必须重跑" —— 误判，原文不冲突
+'   ⚠⑥  第 4、5 步可合并 —— 误判，拆开更清
+
+skinparam sequenceArrowThickness 2
+skinparam roundcorner 8
+skinparam maxMessageSize 200
+skinparam wrapWidth 280
+skinparam ParticipantPadding 20
+skinparam BoxPadding 10
+skinparam DefaultFontName "WenQuanYi Micro Hei"
+skinparam DefaultFontSize 13
+skinparam sequence {
+  LifeLineBorderColor #888888
+  LifeLineBackgroundColor #EEEEEE
+  ParticipantBorderColor #555555
+  ParticipantBackgroundColor #FAFAFA
+  ParticipantFontName "WenQuanYi Micro Hei"
+  ParticipantFontSize 14
+  ActorBorderColor #555555
+  ActorBackgroundColor #FAFAFA
+}
+
+title "spec-go 全流程时序图（档位 1 串行）\n⚠ 标记 = 待优化问题点，编号对应诊断表"
+
+actor       "用户"          as U   #FFF4E6
+participant "主 agent\n(项目经理)"  as M   #E3F2FD
+participant "执行 subagent\n(开发)"  as E   #E8F5E9
+participant "review subagent\n(QA)"    as R   #F3E5F5
+participant "git-finish"    as G   #ECEFF1
+participant "openspec CLI"  as O   #ECEFF1
+
+== 第 0 步：通读与预摘【主 agent 独占】 ==
+
+activate M
+M -> O : openspec list --json
+O --> M : change 清单
+M -> O : openspec status --change <name> --json
+O --> M : 工件状态
+
+loop 每个待执行 change
+  M -> M : 完整通读 proposal/design/specs\n(只此一次，不下沉)
+  M -> M : 产出预摘 ≤25 行\n(意图/capability/依赖/关键路径/L1)
+end
+deactivate M
+
+== 第 1 步：合理性与依赖【主 agent 独占】 ==
+
+activate M
+M -> M : 检查 proposal 与既有规范/代码现状是否矛盾
+M -> M : 依赖三分类：显式引用 / capability 先后 / 常识序
+alt 有依赖环
+  M -> U : 请用户裁决
+  U --> M : 裁决结果
+end
+deactivate M
+
+== 第 2 步：定路线与确认门【主 agent 独占】 ⚠① ==
+
+activate M
+M -> M : 出路线表\n(进度/依赖/强耦合/合并拆分安排)
+M -> M : 门禁分层 L1(改动 crate) / L2(全量)
+M -> M : 测算 M = 两两无依赖且 capability 无交集的最大在飞数
+
+note over M #FFCDD2
+  ⚠① SKILL.md:56 三句互冲：
+  "1 串行(默认)" + "推荐 M≥3 用 2"
+  + "只有用户明确选择才并行"
+  → 确认门该报哪一档不明
+end note
+
+M -> U : 出路线表 + 推荐档位 + 等待拍板
+U --> M : 拍板档位(1/2/3)
+deactivate M
+
+== 第 3 步：执行（档位 1 串行） ==
+
+loop 每个 change（串行）
+
+  activate M
+  M -> M : 准备自包含 prompt\n(预摘 + tasks 路径 + L1 scope + 日志路径)
+  deactivate M
+
+  group 3a. 实现【执行 subagent】⚠②
+
+    M -> E : 派发 prompt
+    activate E
+
+    E -> E : 读 tasks.md + 预摘指向的 specs
+    E -> E : 写实现代码 + 写普通单测
+    E -> E : 跑 L1（构建 + 单测，限 scope）
+    E -> E : 勾选 tasks.md
+
+    note over E #FFCDD2
+      ⚠② SKILL.md:82 模板明令"不写集成/e2e"
+      但 :96 判"tasks 含集成/e2e 项"即"有集成面"
+      → 强制走 3c，简单 smoke 也被拆两棒
+    end note
+
+    alt 长 change (>12 task) 接力 ⚠③
+      note over E #FFCDD2
+        ⚠③ SKILL.md:63 "接力间只核对进度不验收"
+        没说清 L1 谁跑 → 失败归因混乱
+      end note
+      E -> M : 中途压缩上下文 / 落盘进度
+      M -> E : 接力 prompt(续做起始项)
+    end
+
+    E --> M : ≤10 行回报\n(状态/L1/集成面/偏差/日志路径)
+    deactivate E
+
+  end
+
+  group 3b. 主 agent 验收【主 agent】
+
+    activate M
+    M -> M : 搜未勾 checkbox
+    M -> M : git diff --name-only 比 L1 scope
+    M -> M : 判集成面\n(API/CLI/UI/存储/跨边界/tasks 含集成项)
+
+    alt 判"无集成面"
+      M -> M : 抽查 1-2 条关键需求
+      note right: 直接收口，不走 3c
+      deactivate M
+    else 判"有集成面"
+      M -> R : 派 review prompt
+      deactivate M
+
+      group 3c. 独立 review 与集成补测【review subagent】
+
+        activate R
+        R -> R : 按预摘需求清单核 specs
+        R -> R : 看定向 diff
+        R -> R : 只补集成/e2e 测试，不改实现
+        R -> R : 跑新补测试 + 受影响套件
+
+        alt 发现实现问题（最多两轮）
+          R --> M : 失败项 + 最小修复建议
+          deactivate R
+          activate M
+          M -> E : 交回原执行 agent 返修\n(宿主不支持才新派)
+          activate E
+          E -> E : 修复
+          E --> M : 修后回报
+          deactivate E
+          M -> R : 复验
+          deactivate M
+          activate R
+        end
+
+        R --> M : ≤5 行回报\n(覆盖结论/门禁/日志/GUI 用例数)
+        deactivate R
+
+      end
+
+      activate M
+    end
+
+    alt 验收不通过且两轮返修仍失败
+      M -> U : 硬停报告\n(在飞集合/进度/已合入/卡点/决策点)
+    end
+
+    group 收口【主 agent】
+      M -> M : 清 tasks.md 临时备注
+      M -> O : openspec validate --change <name>
+      O --> M : 校验结果
+      M -> M : conventional 过渡提交(不 archive)
+    end
+
+    deactivate M
+
+  end
+
+end
+
+== 第 4 步：收拢欠账【主 agent】 ⚠⑥ ==
+
+activate M
+note over M #FFF9C4
+  ⚠⑥ SKILL.md:120-128
+  第 4 步只有 2 件实事(GUI 验证 + 遗留回修)
+  第 5 步只有 1 件(调 git-finish)
+  → 可合并为"4. 收拢与最终门禁"
+end note
+
+loop 各 change 登记的 GUI 用例
+  M -> M : 集中跑浏览器验证
+end
+
+alt 遗留失败
+  M -> E : 派回原执行 agent
+  activate E
+  E -> E : 修复
+  E --> M : 回报
+  deactivate E
+  M -> M : 对应验收者复验
+end
+deactivate M
+
+== 第 5 步：集成与最终门禁【主 agent → git-finish】 ⚠⑤ ==
+
+activate M
+note over M #FFCDD2
+  ⚠⑤ SKILL.md:52 "同一代码状态不重复跑"
+  与 :126 "L2 后又修复必须重新验收"字面冲突
+  → 把 :52 限定为"在 L1 内"
+end note
+
+M -> G : 调 git-finish\n交接提交归属/验证命令/遗留项
+activate G
+G -> G : 摸清现场(git status/branch/log)
+G -> G : 提交已完成的工作
+G -> G : 同步基线 rebase 到最新 main
+G -> G : 第 3 步验收(= spec-go 的 L2)
+G --> M : L2 结果
+deactivate G
+
+alt L2 通过
+  M -> G : 合入 main --no-ff + 推送
+  activate G
+  G --> M : 推送完成
+  deactivate G
+else L2 失败
+  G -> E : 派回返修
+  activate E
+  E -> E : 修复补提交
+  E --> G : 修完
+  deactivate E
+  note over M,G : 重新走第 5 步，重新 L2
+end
+
+M -> U : 总结(验证结果/遗留/待归档 change)
+deactivate M
+
+== 归档【用户独占】 ==
+
+activate U
+U -> U : 验收后决定是否 archive
+opt 决定归档
+  U -> O : openspec archive <a> <b> --yes
+end
+deactivate U
+
+@enduml

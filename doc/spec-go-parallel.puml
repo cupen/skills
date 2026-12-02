@@ -1,0 +1,110 @@
+@startuml spec-go-parallel
+' spec-go 档位 ≥2 并行执行分支（3.0 展开）
+' 前提：已完成第 0/1/2 步，用户拍板档位 2 或 3
+' ⚠④ 过渡提交术语双关 —— 0.10.1 已修：收口句补括号注明档位 ≥2 时即 worktree 提交
+
+skinparam sequenceArrowThickness 2
+skinparam roundcorner 8
+skinparam maxMessageSize 200
+skinparam wrapWidth 280
+skinparam DefaultFontName "WenQuanYi Micro Hei"
+skinparam DefaultFontSize 13
+skinparam sequence {
+  LifeLineBorderColor #888888
+  LifeLineBackgroundColor #EEEEEE
+  ParticipantFontName "WenQuanYi Micro Hei"
+  ParticipantFontSize 14
+}
+
+title "spec-go 档位 ≥2：3.0 并行隔离展开\n⚠④ = 过渡提交术语双关"
+
+participant "主 agent"            as M  #E3F2FD
+participant "worktree A\nspec-go/<change-a>"  as WA #E8F5E9
+participant "执行 agent A"        as EA #E8F5E9
+participant "worktree B\nspec-go/<change-b>"  as WB #FFF9C4
+participant "执行 agent B"        as EB #FFF9C4
+participant "主 worktree\nmain"     as MM #ECEFF1
+
+== 前置：主 agent 检查并行可行性 ==
+
+activate M
+M -> M : 筛选两两无依赖且 capability 无交集的 change
+M -> M : 按 M 上限（封顶 3）确定同批在飞集合
+deactivate M
+
+== 3.0 并行隔离编排【主 agent】 ==
+
+activate M
+M -> WA : git worktree add + 分支 spec-go/<change-a>
+M -> WB : git worktree add + 分支 spec-go/<change-b>
+deactivate M
+
+== 同批并行：3a 实现【执行 subagent × N】 ==
+
+par 并行实现 change A
+  M -> EA : 派发 prompt(A)\n+ worktree A 路径 + L1 scope
+  activate EA
+  EA -> WA : 写代码 + 单测
+  EA -> WA : 跑 L1
+  EA -> WA : 勾选 tasks.md
+  EA --> M : ≤10 行回报(A)
+  deactivate EA
+else 并行实现 change B
+  M -> EB : 派发 prompt(B)\n+ worktree B 路径 + L1 scope
+  activate EB
+  EB -> WB : 写代码 + 单测
+  EB -> WB : 跑 L1
+  EB -> WB : 勾选 tasks.md
+  EB --> M : ≤10 行回报(B)
+  deactivate EB
+end
+
+== 同批并行：3b/3c 验收与 review【各自独立】 ==
+
+par change A 验收
+  M -> M : 3b 验收(A)：checkbox + diff scope + 集成面
+  opt 有集成面
+    M -> EA : 3c review(A)
+  end
+  M -> WA : openspec validate + 过渡提交(A)
+else change B 验收
+  M -> M : 3b 验收(B)
+  opt 有集成面
+    M -> EB : 3c review(B)
+  end
+  M -> WB : openspec validate + 过渡提交(B)
+end
+
+note over M,MM #FFCDD2
+  ⚠④ SKILL.md:70 "过渡提交后 cherry-pick 回主线"
+  与 :116 "逐 change 做 conventional 过渡提交"
+  指两处不同位置：
+    • 3.0 的过渡提交 = worktree 分支上的提交
+    • 收口的过渡提交 = 主线(由 cherry-pick 产生)
+  → 建议收口节加一句"档位 ≥2 时即 3.0 的 worktree 提交"
+end note
+
+== 主 agent 按拓扑序 cherry-pick 回主线【主 agent】 ==
+
+activate M
+M -> MM : git cherry-pick <change-a-commit>
+alt 冲突
+  M -> M : 解冲突
+  note right: 只重派受影响任务，不整包重做
+end
+M -> MM : git cherry-pick <change-b-commit>
+M -> MM : 按 scope 并集跑一次 L1\n(同批合入完成后)
+
+alt L1 通过
+  M -> M : 放行候补 change
+else L1 失败
+  M -> M : 只重派受影响任务
+  M -> M : 某 change 硬停只停它及其依赖，其余继续
+end
+deactivate M
+
+== 接续：剩余 change 走档位 1 串行 ==
+
+M -> M : 同批处理完后，剩余 change 回到串行流程\n(见 spec-go-sequence.puml)
+
+@enduml
