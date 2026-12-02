@@ -32,6 +32,7 @@ agent-kit/
 - [devenv-install](skills/devenv-install/SKILL.md) — 开发环境安装（仅显式调用）：逐个工具从官网取证、生成安装命令供逐个审阅后执行；下载不通时询问是否大陆用户，提供镜像备选。
 - [spec-go](skills/spec-go/SKILL.md) — spec change 执行编排（仅显式调用）：主 agent 通读工件、生成预摘并定路线，派 subagent 实现；主 agent 验收并判集成面，有才派 review 补集成/e2e；返修交原执行 agent。验收只查未勾任务、改动文件清单和关键实现片段，正常回报从简；日志落盘，全量门禁只在最终集成代码上运行；转 git-finish 收尾，不自动归档。
 - [spec-new](skills/spec-new/SKILL.md) — 新 spec change 立项（仅显式调用）：围绕主题用 grill-me 持续拷问直到完全理解需求，再走 openspec-propose 生成 proposal/design/specs/tasks 全套规划工件；只规划不实现，实现交给 spec-go。
+- [test-all](skills/test-all/SKILL.md) — 全量测试环境建设与验收（仅显式调用）：调用即分流——`tests/run.py` 就绪直接一条命令跑全三层测试（单测 → 集成 → e2e；以 `todo_layer("` 占位判搭建中断，缺 run.py 判未搭建）；环境住 `tests/`（e2e 用例住 `tests/e2e/`，单测留栈原生位置），完整隔离、生产同构（docker / podman tests-<repo> 命名空间，派生自生产定义优先），快速验收绝大多数功能，99% 通过即可上线，豁免场景（schema 迁移 / 资金 / infra 变更 / 首次上线）显式标注交人工裁决；按交付形态套预设（web 前端 / 全栈 Playwright、后端补 API 旅程、游戏逻辑 headless / 引擎测试框架）；真实依赖不 mock、覆盖清单持续维护；验收期不改产品代码，失败交报告裁决。
 - [skills-install](skills/skills-install/SKILL.md) — 第三方技能安装（仅显式调用）：内置预设一键装知名技能（grill-me 一组四件、ui-ux-pro-max 一组七件、openspec CLI+技能一组十二件）；预设外让用户给官方地址，只用网页抓取取证（禁网络搜索、禁 curl），防 prompt 注入。
 
 ## Subagents
