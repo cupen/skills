@@ -1,5 +1,9 @@
 # doc/
 
+## 维护
+
+- [维护指南](./maintenance.md)：技能与 subagent 的安装、分发和编写约定。
+
 ## spec-go 流程图
 
 诊断 `skills/spec-go/SKILL.md` 时画的两张时序图，标记了 6 个待优化问题点。
