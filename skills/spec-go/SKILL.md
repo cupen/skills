@@ -3,7 +3,7 @@ name: spec-go
 description: "Spec change 执行编排（仅显式调用）：/spec-go 或点名调用。主 agent 通读工件、分析依赖、定路线与档位（1–3），确认后派 subagent 实现；主 agent 验收并判集成面，有才派 review 补集成/e2e。小 change 可合并派，长 change 拆接力；门禁限 scope、日志落盘；转 git-finish 收尾，不自动归档。"
 metadata:
   author: "cupen <xcupen@gmail.com>"
-  version: "0.10.0"
+  version: "0.10.1"
 ---
 
 # Spec Change 执行编排（spec-go）
@@ -53,14 +53,14 @@ openspec status --change "<name>" --json
 
 3c 只跑新补集成/e2e 与受影响套件。3a 必须报告实际命令、覆盖范围及日志路径；3b 发现覆盖不足才扩 scope 复跑。
 
-并行度 M 是路线上两两无依赖且 capability 无交集的最大在飞数，封顶 3。档位：**1 串行（默认）｜2｜3**；推荐 M≥3 用 2，M=2 用 1，否则明说并行无收益。只有用户明确选择才并行。
+并行度 M 是路线上两两无依赖且 capability 无交集的最大在飞数，封顶 3。档位：**1 串行（默认）｜2｜3**。主 agent 在路线表中给出建议档位与 M 测算依据；用户未明确选择时按默认 1 执行。
 
 ## 3. 执行
 
 一个执行 subagent 负责一个 change 的全部未完成 task，中途只勾选 `tasks.md`，不逐项回报。两个粒度例外：
 
 - 相邻依赖链上、每个 ≤3 task 且 capability 相交的小 change，可合并派发；验收与过渡提交仍逐 change 进行。
-- 超过约 12 task 或改动面大的 change，按自然边界拆成 2–3 个串行接力；接力间只核对进度，不验收。上下文仍不足时，执行 agent 先把进度和下一步落进 `tasks.md` 临时备注，再压缩或请求接力。
+- 超过约 12 task 或改动面大的 change，按自然边界拆成 2–3 个串行接力；接力间主 agent 只核对进度，不验收、不复跑 L1；每棒执行 agent 自跑 L1 并在回报中带日志路径。上下文仍不足时，执行 agent 先把进度和下一步落进 `tasks.md` 临时备注，再压缩或请求接力。
 
 串行时，上一 change 收口并过渡提交后才派下一个。派发后续 change 时，只追加前置落地造成的已知偏差，不重做预摘。
 
@@ -93,7 +93,7 @@ L1：<命令与 scope>；核对覆盖实际改动，日志写入 <日志路径>�
 
 1. 只搜索 `tasks.md` 中未勾的 checkbox（含缩进项）；无结果即全勾，有结果再读对应任务上下文，不读全文。
 2. 用 `git diff --name-only` 获取改动文件清单，比对 L1 命令与 scope；不看全量 diff，仅在覆盖不足或代码变化时复跑，并只回看失败段。
-3. 判集成面：API/CLI/UI/公共导出，存储/迁移/配置格式，specs 跨边界场景，或 tasks 含集成/e2e 项，任一命中即“有”。判“有”则由 3c 逐条核 specs；判“无”则主 agent 只抽查 1–2 条关键需求对应的实现片段，不读整份文件、不做全量 diff review。
+3. 判集成面：API/CLI/UI/公共导出，存储/迁移/配置格式，specs 跨边界场景，或 tasks 含**非平凡**集成/e2e 项，任一命中即”有”。判”有”则由 3c 逐条核 specs；判”无”则主 agent 只抽查 1–2 条关键需求对应的实现片段，不读整份文件、不做全量 diff review。单条 smoke 级任务（如 curl 探活、单文件导入测试）主 agent 可在 3b 直接核掉，不必走 3c。
 
 未通过时，把具体失败点交给原执行 agent 返修（宿主不支持恢复时才新派）；恢复原 agent 时只传失败点，不重复预摘，新派时才补齐必要上下文。修后由主 agent 或 3c 复验；主 agent 不亲自改代码。最多两轮，规格问题直接请用户裁决。仍失败则硬停，报告：在飞集合｜任务进度｜已合入 change｜卡点｜用户决策点。
 
@@ -113,7 +113,7 @@ L1：<命令与 scope>；核对覆盖实际改动，日志写入 <日志路径>�
 
 实现问题交原执行 agent 返修，再由 review 复验。需真实浏览器 GUI 的用例只登记，留到第 4 步由主 agent 执行。
 
-收口时清除 `tasks.md` 临时备注，运行 `openspec validate --change <name>`，逐 change 做 conventional 过渡提交；不 archive。
+收口时清除 `tasks.md` 临时备注，运行 `openspec validate --change <name>`，逐 change 做 conventional 过渡提交（档位 ≥2 时即 3.0 的 worktree 提交，由 cherry-pick 带到主线，主线不重复提交）；不 archive。
 
 ## 4. 收拢欠账
 
