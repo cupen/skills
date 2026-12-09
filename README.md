@@ -53,7 +53,7 @@ python scripts/install.py
 
 | 技能 | 用途 |
 |---|---|
-| [doc-new](skills/doc-new/SKILL.md) | 创建或编辑 README、UML 与技术文档，文字简洁有据。（显式调用） |
+| [make-doc](skills/make-doc/SKILL.md) | 创建或编辑 README、UML 与技术文档；`make-doc readme` 按入口文档风格写。（显式调用） |
 | [spec-new](skills/spec-new/SKILL.md) | 澄清需求并生成 spec change 规划工件，不实现。（显式调用） |
 | [spec-go](skills/spec-go/SKILL.md) | 编排 spec change 的实现、验收与集成。（显式调用） |
 | [test-all](skills/test-all/SKILL.md) | 建设隔离的测试环境，一条命令运行单测、集成与 e2e。（显式调用） |
