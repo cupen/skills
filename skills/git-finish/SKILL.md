@@ -3,12 +3,20 @@ name: git-finish
 description: "Explicit invocation ONLY: /git-finish or ask by name; never auto-trigger on 收尾 / 收工 / wrap up alone. Git 收尾: conventional commits, rebase onto latest main then merge --no-ff into main（保留分支历史）, re-verify, push, summarize."
 metadata:
   author: "cupen <xcupen@gmail.com>"
-  version: "0.4.0"
+  version: "0.6.0"
 ---
 
 # Git 工作目录收尾（git-finish）
 
-目标：会话结束时把工作区整理成**已提交、已验收、已集成（rebase + `--no-ff` merge）、已推送**的状态，以简短总结收束。调用本 skill 即视为对提交与推送的显式授权（覆盖默认保守 git 策略），但仅限本次摸清的工作。
+目标：把本次工作提交、验收、集成（rebase + `--no-ff` merge）、推送并总结。显式调用仅授权处理本次确认归属的工作。调用方要求只合入时绝不推送。
+
+统一用 `python3 <本技能目录>/scripts/git_finish.py`（下称 `F`）。非默认分支或远端，在子命令前加 `--main <分支> --remote <远端>`。脚本输出 JSON，失败停下检查；凭据和日志写在 Git 公共目录 `git-finish/`，不入库。`--expected` 一律填**操作前已核对的完整提交 SHA**。`--check '单条命令'` 可重复，按 argv 顺序运行，不解释 shell 管道；复杂门禁调用仓库脚本。
+
+**批次交接模式**（仅明确交接时使用）：
+
+- 批次开始：在干净主线 `F sync`，记下 `remote`（推送起点）、`head` 与 `outgoing`。主线不干净可以延后到首次合入前。不重写已记录的合入，不自动处理分叉；未归属的待推提交请用户处理。
+- 每个分支：在其工作树只提交交接范围，执行第 3 步 `integrate`，用局部门禁（L1），**不加 `--final`、不推送**。按顺序返回每个 `merged` SHA。批内不反复同步远端。
+- 最终交接：主线不做第 1 步、不重写基线；只跑第 3 步 `verify`（L2）和第 4 步限定范围的 `publish`。无远端只验收。失败交回编排者，不能降级到无范围的独立收尾。
 
 ## 0. 摸清现场
 
@@ -23,10 +31,12 @@ git symbolic-ref --short refs/remotes/origin/HEAD   # 远端主分支（origin/m
 - 看仓库的 AGENTS.md / CLAUDE.md / README / CI 配置，确认**提交信息规范**（conventional commits、语言）与**验证命令**（第 3 步门禁）。
 - worktree 中 main 通常由主 worktree 持有，合入 main 须在检出 main 的 worktree 执行（`git worktree list` 确认）。
 - 远端名与主分支名下文统称 `origin` / `main`，实际不同时按第 0 步结果替换。没有远端（`git remote` 为空）→ 第 2 步不 fetch、以本地 main 为基线，第 4 步跳过推送，总结里注明未推送。
+- 当前或目标工作树已锁定、存在未完成操作、待合入分支与主线无共同祖先时停下。Git 锁本身不阻止提交或 rebase，本流程主动尊重锁，不绕过或自动解锁。
 
 ## 1. 提交已完成的工作
 
-- 浏览 `git diff` 与未跟踪文件，确认改动归属。构建产物、依赖目录、秘密文件（.env、密钥、凭据）**不提交**；与本会话无关的陌生改动单独成提交、总结中标注，不混装。"陌生"的判断靠证据不靠记忆——`git log --since='3 days ago' --name-only` 看近期提交涉及哪些文件，对改动自己完全没印象、且不属于本次任务的才单独处理。
+- 核对已暂存、未暂存与未跟踪文件，只按路径提交确认归属的改动。构建产物、依赖目录、秘密文件、用户原有和其他会话的改动**不提交**。暂存区归属不明或同文件改动难分则先停；不自动 stash、清理或顺手另提交。
+- 空暂存区用 `F commit --expected <当前 SHA> --message '<提交信息>' --path '<仓库相对文件名>'`，每个文件重复一次 `--path`，重命名列新旧路径。已有暂存项时不自动改写暂存区，确认全属本次且范围准确后才可按已暂存内容提交。
 - 按逻辑层拆分 conventional commits（语言随仓库风格），通常 1–4 个：后端、内核/服务、前端、文档各成一体。拆分便于 review 与回滚，但不为拆而拆。
 - 提交信息**默认只有主题行**：`<type>(<scope>): <一句话概括>`，scope 只写最简模块名（见 git-commit-style skill），主题行不超过 20 字，不说细节，越少越好。内容实在太多才加正文：主题行后空一行，第三行起编号列表——
 
@@ -42,75 +52,23 @@ git symbolic-ref --short refs/remotes/origin/HEAD   # 远端主分支（origin/m
 
 ## 2. 同步基线（rebase 到最新 main）
 
-目标：把工作重放到最新 main 之上。工作在 main 上，rebase 完即集成完毕；在 feature 分支上，rebase 后先验收（第 3 步）再 `--no-ff` 合入 main（第 4 步）——merge commit 把分支工作作为完整单元留在 main 历史，分出点与合入点一目了然，review 与回滚都以分支为单位。
-
-**工作在 main 上**：
-
-```bash
-git fetch origin
-git rebase --rebase-merges origin/main   # 带 --rebase-merges：main 上可能有未推送的 merge commit（上次收尾没推出去），裸 rebase 会把它们压平
-```
-
-rebase 完 → 集成结束，直接进入第 3 步验收。
-
-**工作在分支或 worktree**：先把本地 main 对齐远端（在检出 main 的 worktree 执行）——
-
-```bash
-git fetch origin
-git log --oneline main..origin/main   # 远端领先本地 main 的提交（应为空）
-```
-
-非空 → `git pull --ff-only`；快进被拒说明本地 main 也领先且已分叉，改 `git pull --rebase=merges`（同样保留 merge commit；主 worktree 有未提交改动时加 `--autostash`）。反过来 `origin/main..main` 非空只是本地 main 领先（上次收尾没推出去），不用处理，合完一起推。
-
-回到分支，重放到本地 main 之上（此时已与远端对齐或领先远端；无远端同理）：
-
-```bash
-git rebase main   # 分支自身的 merge 顺带压平——合入 main 后才是单个完整单元
-```
-
-分支名含糊时（`tmp`、`WIP` 之类）先 `git branch -m <type>/<简短描述>` 再合——merge commit 会引用分支名，留一个能看懂的名字。
-
-- 解冲突警惕上游**语义漂移**：上游可能新增枚举变体、改签名、重构你的模块。标记机械合过 ≠ 语义正确——把改动重放到上游新结构上，补齐新增 case。
-- rebase 改写提交哈希，推送过的分支会与远端分叉；本流程只推集成分支（第 4 步），不受影响。要推工作分支须用户明确同意 `--force-with-lease`。
-- rebase 出问题 `git rebase --abort` 回起点重来，不硬撑。
+独立收尾在检出主线的工作树运行 `F sync`。无远端则只用本地主线。远端领先会快进；分叉时先核对本地未推提交，只有确认全部属于本次独立收尾才能用 `F sync --allow-rewrite`（`rebase --rebase-merges`）。保留返回的 `remote` SHA，核对 `outgoing` 范围。分支名含糊时先改为有意义的分支名。
 
 ## 3. 测试验收
 
-rebase 后、合入 main 前**必须重新验收**——rebase 前的绿不代表 rebase 后的绿，上游语义变化可能静默破坏行为。在分支顶点上验：分支已重放到 main 之上，`--no-ff` 合入后 main 的 tree 与分支顶点完全一致，分支绿即合入后绿；红着合入则修复提交只能落在 main 上、merge 之外，破坏分支这个完整单元。
+按工作位置二选一：
+
+- **分支工作树**：`F integrate --expected <分支顶点> --check '<构建>' --check '<测试>' --final`。脚本在干净分支 rebase 到干净的本地主线，验收后复核两端顶点，再 `merge --no-ff`（保留 Git 默认消息），核对父提交和 tree。仓库明确要求线性历史或用户指定时加 `--ff-only`。独立收尾的 `--final` 表示运行的是完整门禁，复用等价的合入结果；批次交接时省略。
+- **主线工作树**：`F verify --expected <主线顶点> --check '<构建>' --check '<测试>'`。只验当前已集成的干净主线，不再合入。
 
 - 跑第 0 步确定的门禁（Rust：`cargo check --all-targets` 预检 → `cargo build` → `cargo test`；Node：`pnpm build` → `pnpm test`；无门禁时至少构建通过）。先快速编译暴露错，再跑测试，省得一次 test 全重来。
-- 失败 → 修复补提交（留在分支上，随分支一起合入），回第 2 步看是否需再 rebase，然后重新验收。
-- 无法修复 → **停下**报告卡点，不合入、不推送；带红测试推送比不推送更糟。
-- 门禁在分支 worktree 里**跑不起来**（环境原因：依赖没装、工具链缺失；不是代码编译失败——编译失败就是红，按上两条处理）→ 先按第 4 步合入，到主 worktree 验收。此时红了不在 main 上补提交：主 worktree `git reset --keep ORIG_HEAD` 撤掉这次未推送的合并，回分支修复后重走。
+- 冲突时核对上游语义变更，解决并继续 rebase；无法裁决则保留现场报告。门禁红或环境不可用均不合入。只修复本次变更，补提交后重新验收；两轮仍失败停下。已发生合入但后置核对失败时先查历史，不能盲重试。
 
-## 4. 合入 main 并推送
+## 4. 推送已验收主线
 
-**工作在 main 上** → 无需合入，验收通过直接推送。
+只在主线工作树运行 `F publish --expected <验收后的主线 SHA> --base <sync 返回的 remote SHA>`，必须指定范围。独立收尾先核对整个待推范围，再加 `--standalone`。批次交接**必须**为每个待推合入追加一次 `--include <merged SHA>`（含修复），脚本反查合入链，有遗漏或夹带则拒绝。只推确切的主线提交，不强推、不推其他分支。没有待推提交就跳过；推送成功但本地凭据丢失时，用原始起点与完整清单重试，远端已是目标提交则只补登记。
 
-**工作在分支或 worktree** → 到检出 main 的 worktree，先确认 main 自 rebase 后没再动：
-
-```bash
-git merge-base --is-ancestor main <branch> && echo ok   # 分支包含 main = 合并结果就是验收过的分支顶点
-```
-
-非 ok → main 又前进了（另一会话、另一终端），回第 2 步重新 rebase、验收，不在旧基线上合并。ok 则执行
-
-```bash
-git merge --no-ff <branch>
-```
-
-- merge 信息用 git 默认生成内容（`Merge branch '<branch>'`），原样保留，不另行拟写或修改。
-- 仓库明确约定线性历史（CI 强制 fast-forward / squash）或用户点名时，才改用 `git merge --ff-only`。
-
-然后在 main 所在 worktree 推送：
-
-```bash
-git push origin main
-```
-
-- 被拒（non-fast-forward）→ `git pull --rebase=merges` 后重试一次（带 `--rebase-merges`：裸 rebase 会把 main 上的 merge commit 压平）；再失败停下报告。
-- **不 force-push**，除非用户明说。
-- 只推集成分支（main），不顺手推无关分支。
+远端前进或推送被拒：独立收尾可重新同步、重新完整验收后重试一次；交接模式停下报告，不改写批次凭据。
 
 ## 5. 总结
 

@@ -1,61 +1,48 @@
 ---
 name: git-worktree
-description: "Explicit invocation ONLY: run /git-worktree or ask for git-worktree by name; never auto-trigger on worktree / 并行开发 mentions. Args: 功能名 then 分支名. Creates ../<repo>-<功能名>, reuses the branch if it exists else forks it, previews before creating."
+description: "Explicit invocation ONLY: /git-worktree 或点名调用。查看、创建、批量同步、收尾或清理 Git 工作树。无参数只查看，写操作先预览确认。仅提及 worktree / 并行开发不触发。"
 metadata:
   author: "cupen <xcupen@gmail.com>"
-  version: "0.1.0"
+  version: "0.3.0"
 ---
 
-# Git Worktree 开工区（git-worktree）
+# Git 工作树管理
 
-从当前 git 仓库在旁边目录创建 worktree 并检出指定分支，与当前工作区互不干扰。**仅显式调用激活**（`/git-worktree` 或点名 git-worktree），不因对话里出现 worktree / 并行开发字样自动触发。
+从目标代码仓调用 `python3 <本技能目录>/scripts/git_worktree.py`（下称 `W`）。依赖同一技能根的 `git-finish`，仅 `update` 和 `finish` 要读其 `SKILL.md`（其脚本下称 `F`）。主线非 main 时在子命令前加 `--main <实际主线>`；远端非 origin 时给 `F` 加 `--remote <远端>`。
 
-两个必填入参，按顺序：
+| 用户入口 | 首次调用 | 范围 |
+|---|---|---|
+| `/git-worktree` 或 `list` | `W list` | 本地只读，不 fetch |
+| `/git-worktree add <功能> <分支>` | `W add <功能> <分支> [--base <基点>]` | 创建一个工作树 |
+| `/git-worktree update [目标…]` | `W plan update [目标…]` | 串行 rebase 到统一主线，不合入、不推送 |
+| `/git-worktree finish [目标…]` | `W plan finish [目标…]` | 串行交给 git-finish 验收、集成和推送，不删除 |
+| `/git-worktree clean [目标…]` | `W plan clean [目标…]` | 仅移除选中的干净、已合入工作树 |
 
-1. **功能名** — 目录后缀，只决定目录叫什么，与分支名不必对应；
-2. **分支名** — worktree 里检出的分支，已存在则复用，不存在则 fork。
+兼容 `/git-worktree <功能> <分支>`；首词与子命令重名时必须显式 `add`。缺少参数只问缺项。目标支持功能后缀、目录名、绝对路径或完整分支名；不唯一时请用户选路径。
 
-目标路径：`../<项目目录名>-<功能名>`（与仓库同级）。
+## 共用规则
 
-## 0. 摸清现场
+1. `list` 列出全部工作树。展示主线 SHA、路径、分支、`managed`、候选和跳过原因，按返回值补充 ahead/behind 和脏状态。未检查不等于干净。主工作树与检出主线的工作树可能不同，两者都不作为目标。
+2. 无目标的计划只选 `W add` 创建且仍匹配原路径和分支的工作树。旧工作树或其他工具创建的工作树须由用户明确点名，仅授权本次，不自动接管。锁定、游离或异常工作树即使点名也跳过，不自动解锁。未完成的 Git 操作留给原会话处理。
+3. **任何写入前先预览并等确认**：说明目标、顺序、主线同步、是否推送或移除。`W` 的写命令不带 `--apply` 只预览；确认后原命令追加 `--apply <该次 token>`。批量时按确认顺序逐个用绝对路径重查，核对分支、SHA 和范围；前一项完成后重新取得下一项的单项 token。计划出现非预期变化要重新确认，不能直接换 token 重试。
+4. 不自动 stash，不强制覆盖、切换分支或清理。结束时逐项报告结果、跳过和阻塞原因、基线及验证范围；未验收不能声称通过。
 
-```bash
-git rev-parse --is-inside-work-tree    # 不是 git 仓库 → 告知用户并停止
-git rev-parse --show-toplevel          # 仓库根；basename 即「项目目录名」
-git branch --show-current              # 当前分支（fork 的默认基点）
-git worktree list                      # 已有 worktree 及其占用的分支
-git branch --list --all <分支名>        # 入参分支是否已存在
-```
+## add
 
-## 1. 定路径与模式
+目标为当前仓库同级的 `<仓库名>-<功能>`，功能名中的斜杠等替换成 `-`。本地已有分支则复用，仅有唯一远端跟踪引用则建立跟踪，否则从当前 HEAD 或指定基点新建。展示实际路径、分支、模式和基点；路径或分支占用就停。成功后在该工作树的 Git 私有目录登记 `git-worktree.json`，随工作树移除而失效。交付路径和分支。
 
-- 路径 = `<仓库根>/../<项目目录名>-<功能名>`；功能名中的 `/` 等路径非法字符替换为 `-`（`login/2` → `myrepo-login-2`）。
-- 分支已存在（仅存于远端时 git 会自动建同名本地分支跟踪）→ 复用：`git worktree add <路径> <分支>`。
-- 分支不存在 → fork：`git worktree add -b <分支> <路径>`，基点为当前分支 HEAD；用户另指了基点（main、某 commit）则用之。
-- 入参缺失就只问缺的那项，不猜；用户在对话里已明确给出的取值直接采用。
-- 冲突预案（任一命中先解决再进预览）：
-  - 目标路径已存在且非空 → 换功能名或让用户清理，绝不覆盖。
-  - 分支已被其它 worktree 检出 → git 会拒绝二次检出；换分支或换功能名 fork 新分支，不用 `--force` 硬闯。
+## update
 
-## 2. 预览确认（必做）
+只处理干净、有独有提交且落后主线的分支。第一次预览基于本地主线；有远端时将主线同步列入确认项。确认后在主线工作树执行一次 `F sync`（不允许重写主线），再按新基点重查原范围；新候选须追加确认。基线分叉、主线脏或批中基点变化就停。
 
-执行写操作前展示预览并等用户明确同意：
+逐项执行 `W update <绝对路径>` 预览和确认后的写操作。重放可能改写提交哈希。冲突时结合分支意图和主线语义变化处理；同类冲突沿用一致解法，生成物用工具重建。只暂存已解决文件，用 `git -c core.editor=true rebase --continue` 继续。无法裁决就保留现场，报告冲突和未处理项。不推送工作分支；默认未重新验收。
 
-```text
-仓库:   agent-kit（D:\work\agent-kit，当前在 main）
-模式:   fork 分支 feat/login（基点 main @ a1b2c3d）   # 复用则为：复用分支 feat/login（本地）
-路径:   ../agent-kit-login（不存在，可用）                # 功能名 login，与分支名解耦
-命令:   git worktree add -b feat/login ../agent-kit-login
-```
+## finish
 
-用户要调整（换功能名 / 换分支 / 换基点）就改完再预览一次；未获确认不执行。
+有未提交内容的工作树只是候选，先核对具体改动归属。明确展示提交范围、门禁、合入顺序和推送目标。确认后逐项重查 `W plan finish <绝对路径>`，仍在 `selected` 才交给 git-finish 独立收尾。主线已有未归属的待推提交、推送失败或基线异常时停止，不能让下一项顺带推送。仅分支局部失败且主线未动，可保留现场继续无依赖项。无远端只本地验收合入。最后列出可清理项，**不执行 clean**。
 
-## 3. 创建与交付
+## clean
 
-```bash
-git worktree add -b <分支> <路径> [<基点>]   # fork 模式
-git worktree add <路径> <分支>               # 复用模式
-```
+从主线工作树调用。仅对用户明确选中的 `selected` 项执行 `W remove <绝对路径>` 预览和确认后的写操作；保留分支。存在未跟踪、忽略文件（如本地 `.env`）、嵌套工作树或未合入提交时保留。用户另行要求删除分支时重新核对已合入和占用情况，只允许 `git branch -d`。
 
-- 成功 → 一句话交付：路径、分支、`cd` 过去即可开工；完工收尾交给 git-finish，多个 worktree 要批量收尾时用 git-worktree-finish。
-- 失败 → 如实报告 git 原因（路径被占 / 分支冲突），按第 1 步预案调整后重新预览确认，不盲目重试。
+失效记录另用 `W plan prune` 预览；确认目录不是临时离线或搬迁后，逐项用 `W prune <绝对路径>` 预览并单独确认。只移除指定的失效登记，不全局 prune。
