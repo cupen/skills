@@ -1,6 +1,6 @@
 ---
 name: test-all
-description: "全量测试环境建设与验收（仅显式调用）：/test-all 或点名调用。调用即分流：tests/run.py 已就绪就直接一条命令跑全三层测试（单测 → 集成 → e2e，绝大多数功能，99% 通过即可正式上线，豁免场景显式标注交人工裁决）；搭建中断就续补占位层；没建过就先建——完整隔离、生产同构的测试环境住 tests/（e2e 用例住 tests/e2e/，单测留栈原生位置；docker / podman tests-<repo> 命名空间，派生自生产定义优先），按交付形态套预设（web 前端 / 全栈 Playwright、后端补 API 旅程、游戏逻辑 headless / 引擎测试框架）；产物化构建、真实依赖不 mock；验收期不改产品代码，失败交报告裁决。"
+description: "全量测试环境建设与验收（仅显式调用）：/test-all 或点名调用。已有 tests/run.py 就运行单测、集成和 e2e；搭建中断则续建，缺失时先规划并搭建隔离、与生产同构的测试环境。验收期不改产品代码，报告失败与需人工裁决的场景。"
 metadata:
   author: "cupen <xcupen@gmail.com>"
   version: "0.11.0"
@@ -14,7 +14,7 @@ metadata:
 - **完全隔离**：一切只跑在本地 / 容器的 tests 命名空间里，绝不连真实生产端点、绝不复用既有环境。隔离的是资源（端口 / 卷 / 命名空间），同构的是形态。
 - **独立验收**：验收期**不改产品代码**——环境问题可修，产品失败只如实报告；把灯变绿不等于验收。
 
-前提：目标仓库工具链可运行测试；docker / podman 可用最佳，缺失时降级本地进程并在报告标注。其他流程的全量 / e2e 门禁（如 spec-go 的 L2）可直接复用 `tests/run.py`，不必重跑摸排。
+前提：目标仓库工具链可运行测试；docker / podman 可用最佳，缺失时降级本地进程并在报告标注。其他流程的全量 / e2e 门禁可直接复用 `tests/run.py`，不必重跑摸排。
 
 自带工具是单文件 `scripts/testall.py`（纯标准库 argparse 子命令，无 shell 依赖，Windows 可直接跑），全流程各环节都是它的子命令：
 
@@ -43,7 +43,7 @@ python3 <skill目录>/scripts/testall.py check --dir <repo>
 ## 1. 摸清现场（未搭建时）
 
 ```bash
-python3 <skill目录>/scripts/testall.py probe --dir <repo>
+python3 <skill目录>/scripts/testall.py probe --dir <repo> [--specs <规格目录>]
 # 一屏出：构建/清单、容器/部署、e2e 设施、环境/配置（.env* 只列键名）、CI、规格、容器引擎、tests 状态
 ```
 
@@ -53,7 +53,7 @@ probe 给的是文件面线索；据此再定向细读——CI 配置是测试�
 - **摸清生产形态（同构派生的输入）**：生产怎么部署（compose / Dockerfile / k8s 清单 / 裸机）、生产配置结构（`.env.production` / config 模板，只看键不看值）、生产依赖的实际版本。tests 环境从这里派生，而不是凭空搭。
 - 盘点既有套件，按单测 / 集成 / e2e 三层记录命令与位置；CI test job 里没有的层，基本就是缺的层。
 - 盘点环境设施：compose 定义、`.env*`、seed / fixture 脚本、健康检查端点。
-- 验收语义源（e2e 用例从哪来）：openspec specs（优先）、README 功能清单、路由 / API 面。用例与功能的映射维护成覆盖清单（见第 2 步），目标是**绝大多数功能都有旅程用例**——首批不求全，但清单要持续长。
+- 验收语义源：优先读用户或调用方给出的规格目录（`--specs`，只读），未指定时查仓内 `specs/`，再参考 README 功能清单、路由 / API 面。探测跳过嵌套 Git 仓库。把功能与旅程用例的映射维护成覆盖清单（见第 2 步）。
 - 浏览器自动化：e2e 主力是 Playwright（可脚本化，run.py 能独立复跑）；browser-harness / web-gui-tester skill 只用于一次性排查或 Playwright 覆盖不到的临时场景，不作套件依赖。
 
 ## 2. 裁决与确认门

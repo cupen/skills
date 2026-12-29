@@ -23,18 +23,15 @@ scaffold 会把本文件 vendor 进目标仓库 tests/lib/（落名 testall.py�
 from __future__ import annotations
 
 import argparse
-import contextlib
 import fnmatch
 import json
 import os
 import re
-import shutil
 import socket
 import subprocess
 import sys
 import time
 import urllib.request
-from datetime import datetime
 from pathlib import Path
 from urllib.error import URLError
 
@@ -111,7 +108,7 @@ PROBE_PATTERNS = {
     ],
     "环境/配置": [".env", ".env.*", "*.env"],
     "CI": [".github/workflows/*", ".gitlab-ci.yml", ".circleci/*"],
-    "规格": ["openspec/*", "openspec/*/*", "specs/*"],
+    "规格": ["specs/*", "*/specs/*"],
 }
 
 
@@ -119,6 +116,10 @@ def iter_repo_files(root: Path, max_depth: int = 4):
     root = root.resolve()
     base_depth = len(root.parts)
     for dirpath, dirnames, filenames in os.walk(root):
+        # 嵌套仓库用 .git 目录，linked worktree 和子模块通常用 .git 文件。
+        if Path(dirpath) != root and (".git" in dirnames or ".git" in filenames):
+            dirnames.clear()
+            continue
         if len(Path(dirpath).parts) - base_depth >= max_depth:
             dirnames[:] = []
         dirnames[:] = [d for d in dirnames if not any(fnmatch.fnmatch(d, s) for s in SKIP_DIRS)]
@@ -148,17 +149,25 @@ def env_keys(path: Path) -> list:
 
 def cmd_probe(args: argparse.Namespace) -> int:
     repo = Path(args.dir).resolve()
+    specs = Path(args.specs).resolve() if args.specs else None
+    if specs and not specs.is_dir():
+        print(f"规格目录不可用：{specs}", file=sys.stderr)
+        return 2
     files = [p.relative_to(repo).as_posix() for p in iter_repo_files(repo)]
 
     for bucket, pats in PROBE_PATTERNS.items():
         hits = sorted({f for f in files for pat in pats if fnmatch.fnmatch(f, pat)})
+        if bucket == "规格" and specs:
+            print(f"规格目录：{specs}")
+            hits = sorted(p.relative_to(specs).as_posix() for p in iter_repo_files(specs)
+                          if not p.name.startswith("."))
         print(f"== {bucket} ==")
         if not hits:
             print("  （无）")
             continue
         for f in hits[:8]:
             extra = ""
-            if fnmatch.fnmatch(f, ".env*") or f.endswith(".env"):
+            if bucket == "环境/配置":
                 ks = env_keys(repo / f)
                 extra = f"  键: {', '.join(ks[:12])}" + ("…" if len(ks) > 12 else "")
             print(f"  {f}{extra}")
@@ -395,9 +404,9 @@ def render_report(
     baseline = f"{sha} ({branch}{', dirty' if dirty else ''})"
 
     env_bits = [b for b in (engine, mode, project) if b]
-    total_dur = _int(duration_sec) or sum(_int(l.get("duration")) for l in layers)
+    total_dur = _int(duration_sec) or sum(_int(layer.get("duration")) for layer in layers)
 
-    any_fail = any(not _is_true(l.get("pass")) for l in layers) or bool(failures)
+    any_fail = any(not _is_true(layer.get("pass")) for layer in layers) or bool(failures)
     if not any_fail:
         conclusion = "通过"
     elif failures:
@@ -410,19 +419,19 @@ def render_report(
         f"基线：{baseline}｜环境：{' · '.join(env_bits) if env_bits else '未登记'}｜总时长：{fmt_dur(total_dur)}",
         f"## 结论：{conclusion}",
     ]
-    for l in layers:
-        mark = "✅" if _is_true(l.get("pass")) else "❌"
-        bits = [f"- {l.get('name', '?')} {mark}"]
-        if l.get("cmd"):
-            bits.append(str(l["cmd"]))
-        if l.get("total") not in (None, ""):
-            ok = _int(l["total"]) - _int(l.get("failed"))
-            bits.append(f"{ok}/{l['total']}")
+    for layer in layers:
+        mark = "✅" if _is_true(layer.get("pass")) else "❌"
+        bits = [f"- {layer.get('name', '?')} {mark}"]
+        if layer.get("cmd"):
+            bits.append(str(layer["cmd"]))
+        if layer.get("total") not in (None, ""):
+            ok = _int(layer["total"]) - _int(layer.get("failed"))
+            bits.append(f"{ok}/{layer['total']}")
         tail = []
-        if l.get("duration") not in (None, ""):
-            tail.append(fmt_dur(l["duration"]))
-        if l.get("log"):
-            tail.append(f"log: {l['log']}")
+        if layer.get("duration") not in (None, ""):
+            tail.append(fmt_dur(layer["duration"]))
+        if layer.get("log"):
+            tail.append(f"log: {layer['log']}")
         if tail:
             bits.append(f"（{'，'.join(tail)}）")
         lines.append(" ".join(bits))
@@ -1093,6 +1102,7 @@ def main() -> int:
 
     p = sub.add_parser("probe", help="摸清现场: 形态/测试层/环境设施/引擎")
     p.add_argument("--dir", default=".", help="目标仓库根")
+    p.add_argument("--specs", help="指定只读规格目录，替代仓内规格探测")
     p.set_defaults(fn=cmd_probe)
 
     p = sub.add_parser("port-free", help="挑选 tests 区间空闲端口")
