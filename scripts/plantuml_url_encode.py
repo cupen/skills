@@ -48,8 +48,8 @@ def svg_url(puml_path: pathlib.Path) -> str:
 DOC_TEMPLATE = """\
 # spec-go 流程图
 
-诊断 `skills/spec-go/SKILL.md` 时画的时序图，标记了 6 个待优化问题点（编号见
-下方对照表）。图片由 [plantuml.com](https://www.plantuml.com/plantuml/) 云端
+对应 [spec-go 0.13.0](../skills/spec-go/SKILL.md) 和
+[git-finish 0.6.0](../skills/git-finish/SKILL.md)。图片由 [plantuml.com](https://www.plantuml.com/plantuml/) 云端
 实时渲染，本仓库不存渲染产物；改动 .puml 源文件后重新跑
 `scripts/plantuml_url_encode.py --emit-doc` 即可刷新 URL。
 
@@ -57,21 +57,22 @@ DOC_TEMPLATE = """\
 
 源文件：[`spec-go-sequence.puml`](./spec-go-sequence.puml)
 
-涵盖第 0–5 步 + 归档，参与者：用户、主 agent、执行 subagent、
-review subagent、git-finish、openspec CLI。
+涵盖状态恢复、按需审查、GUI 延期、合入后返修和最终交付。归档由用户决定。
 
 ![spec-go 串行全流程][seq-svg]
 
-## 2. 档位 ≥2 并行分支（3.0 展开）
+## 2. 档位 ≥2 并行执行
 
 源文件：[`spec-go-parallel.puml`](./spec-go-parallel.puml)
 
-仅当用户在第 2 步拍板档位 ≥2 时进入，涵盖 3.0 worktree 隔离编排、
-同批并行 3a/3b/3c、按拓扑序 cherry-pick 回主线。
+只有 3a–3c 并行。3d 统一调用 git-finish 在最新本地主线上 rebase、验收、串行合入；
+最终主线只做一次全量验收，按合入凭据限定推送范围。
 
 ![spec-go 并行分支][par-svg]
 
-## 问题编号对照与处理结果
+## 历史诊断
+
+以下保留 0.10.1 的诊断记录，旧版的 cherry-pick 路径不再适用。
 
 初次诊断列出 6 个候选问题。重新审视后 2 个为误判，4 个成立并已在
 SKILL.md 0.10.1 中修复。

@@ -43,10 +43,10 @@ python scripts/install.py
 
 ### 外部依赖
 
-`spec-new`、`spec-go` 还依赖 **grill-me** 和 **OpenSpec**，不随 agent-kit 安装：
+`spec-new` 用 **grill-me** 澄清需求；`spec-go` 需要 **OpenSpec CLI**，并须在同一技能根安装 `spec-new`（规划根探测脚本）和 `git-finish`（合入与验收）。grill-me 与 OpenSpec 不随 agent-kit 安装：
 
 - grill-me：用 `/skills-install grill-me` 按预设安装。
-- OpenSpec：安装 CLI，再在项目中运行 `openspec init`，由 CLI 配置配套技能与工作流。
+- OpenSpec：`spec-go` 沿用现有配置，支持仓内 `openspec/` 或独立 store，不自动选择、创建、迁移或同步。新项目可用 `openspec init`；需要独立 store 时可手动使用 spec-new 的 `scripts/spec_store.py`（`init` 或 `migrate`）。脚本新建的 store 工作树会加 Git 锁，既有工作树不变，可用 `worktrees --json` 核对。
 
 其他技能不需要这两个依赖。
 
@@ -61,10 +61,19 @@ python scripts/install.py
 | [skills-install](skills/skills-install/SKILL.md) | 从经过确认的来源安装第三方技能。（显式调用） |
 | [git-commit-style](skills/git-commit-style/SKILL.md) | 规范 Conventional Commits 的 scope、标题与正文。 |
 | [git-finish](skills/git-finish/SKILL.md) | 提交、rebase、验收、合入 main 并推送。（显式调用） |
-| [git-update](skills/git-update/SKILL.md) | 以 rebase 更新当前分支，就地解决冲突，不推送。（显式调用） |
-| [git-worktree](skills/git-worktree/SKILL.md) | 为功能创建或复用分支的独立 worktree。（显式调用） |
-| [git-worktree-update](skills/git-worktree-update/SKILL.md) | 串行同步各 worktree 到最新 main，保持冲突解法一致。（显式调用） |
-| [git-worktree-finish](skills/git-worktree-finish/SKILL.md) | 批量收尾 worktree，完成后挑选清理对象。（显式调用） |
+| [git-worktree](skills/git-worktree/SKILL.md) | 查看、创建、同步、收尾和清理工作树。依赖同一技能根的 `git-finish`。（显式调用） |
+
+`/git-worktree` 默认只查看。旧的创建写法 `/git-worktree login feat/login` 仍有效：
+
+```text
+/git-worktree list
+/git-worktree add login feat/login
+/git-worktree update login
+/git-worktree finish login
+/git-worktree clean
+```
+
+`list` 展示全部工作树。`update` / `finish` / `clean` 不指定目标时，只预览本技能创建且路径和分支仍匹配的工作树。其他工作树须显式点名，单次操作不会接管；锁定项始终跳过。同步不推送，收尾不删除；清理须单独确认。Git 技能不依赖 OpenSpec。
 
 ## Subagent
 
